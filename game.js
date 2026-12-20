@@ -6,12 +6,9 @@
   const ctx = canvas.getContext("2d");
   let W = canvas.width, H = canvas.height;
   function computeCanvasSize() {
-    const vw = Math.max(320, window.innerWidth || 914);
-    const vh = Math.max(480, window.innerHeight || 643);
-    const scale = vw <= 640 ? 0.85 : 1.35;
-    const nw = Math.max(380, Math.round(vw / scale));
-    const nh = Math.max(480, Math.round(vh / scale));
-    return { nw, nh };
+    const vw = Math.max(320, Math.round(window.innerWidth || 914));
+    const vh = Math.max(480, Math.round(window.innerHeight || 643));
+    return { nw: vw, nh: vh };
   }
   {
     const { nw, nh } = computeCanvasSize();
@@ -76,8 +73,8 @@
     "assets/enemy_bone_shard.png", "assets/enemy_ice_spike.png", "assets/enemy_storm_bolt.png", "assets/elite_outline.png",
     "assets/warn_elite_ground.png", "assets/warn_boss_circle.png", "assets/warn_boss_line.png", "assets/boss_rupture_spikes.png",
     "assets/boss_volley_orb.png", "assets/boss_strike_impact.png", "assets/enemy_hit_impact.png", "assets/boss_enrage_glow.png",
-    "assets/ui_joystick_base.png", "assets/ui_joystick_knob.png", "assets/ui_ability_frame.png",
-    "assets/fx_meteor_explosion.png", "assets/fx_storm_bolt.png", "assets/fx_storm_bolt_jagged.png", "assets/fx_storm_bolt_e.png", "assets/fx_storm_bolt_h.png", "assets/fx_storm_bolt_t.png", "assets/fx_storm_bolt_w.png", "assets/fx_storm_bolt_y.png", "assets/fx_storm_bolt_v.png", "assets/fx_storm_bolt_tall_1.png", "assets/fx_storm_bolt_tall_2.png", "assets/fx_storm_bolt_tall_3.png", "assets/fx_storm_bolt_tall_4.png", "assets/ui_icon_inventory.png", "assets/ui_icon_skills.png", "assets/ui_icon_upgrades.png", "assets/ui_icon_map.png", "assets/fx_storm_ground.png", "assets/fx_chain_lightning.png",
+    "assets/ui_joystick_base.png", "assets/ui_joystick_knob.png", "assets/ui_ability_frame.png", "assets/monster_crypt_b.png", "assets/monster_frost_b.png", "assets/monster_storm_b.png", "assets/prop_crypt_pillar.png", "assets/prop_crypt_torch_0.png", "assets/prop_crypt_torch_1.png", "assets/prop_crypt_torch_2.png", "assets/prop_crypt_bones.png", "assets/prop_frost_pillar.png", "assets/prop_frost_brazier_0.png", "assets/prop_frost_brazier_1.png", "assets/prop_frost_brazier_2.png", "assets/prop_frost_crystals.png", "assets/prop_storm_pillar.png", "assets/prop_storm_conduit_0.png", "assets/prop_storm_conduit_1.png", "assets/prop_storm_conduit_2.png", "assets/prop_storm_runes.png", "assets/fx_frost_crystal.png",
+    "assets/fx_meteor_explosion.png", "assets/fx_storm_bolt.png", "assets/fx_storm_bolt_jagged.png", "assets/fx_storm_bolt_e.png", "assets/fx_storm_bolt_h.png", "assets/fx_storm_bolt_t.png", "assets/fx_storm_bolt_w.png", "assets/fx_storm_bolt_y.png", "assets/fx_storm_bolt_v.png", "assets/fx_storm_bolt_tall_1.png", "assets/fx_storm_bolt_tall_2.png", "assets/fx_storm_bolt_tall_3.png", "assets/fx_storm_bolt_tall_4.png", "assets/ui_icon_inventory.png", "assets/ui_icon_skills.png", "assets/ui_icon_upgrades.png", "assets/ui_icon_map.png", "assets/fx_storm_ground.png", "assets/fx_chain_lightning.png", "assets/fx_chain_hit.png",
     ...DUNGEONS.flatMap((d) => [d.bg, d.monster, d.elite]),
     ...SPELLS.map((s) => s.img),
     ...RARITIES.flatMap((r) => SLOTS.map((s) => `assets/loot_${r.id}_${s.id}.png`))
@@ -92,7 +89,7 @@
   for (const spell of ["fire", "ice", "lightning"]) {
     for (let i = 0; i < 6; i++) loadImage(`assets/anim/spells/sorcerer_cast_${spell}_${i}.png`);
   }
-  for (const name of ["monster_crypt", "monster_frost", "monster_storm", "elite_crypt", "elite_frost", "elite_storm", "boss"]) {
+  for (const name of ["monster_crypt", "monster_crypt_b", "monster_frost", "monster_frost_b", "monster_storm", "monster_storm_b", "elite_crypt", "elite_frost", "elite_storm", "boss"]) {
     for (const act of ["idle", "move", "attack", "hit", "death"]) {
       const count = name === "boss" && act === "death" ? 8 : 5;
       for (let i = 0; i < count; i++) loadImage(animPath(name, act, i));
@@ -122,14 +119,14 @@
     }
     return `assets/loot_${item.rarity}_${item.slot}.png`;
   }
-  for (const slot of ["robe", "sword"]) {
+  for (const slot of ["robe", "sword", "helm"]) {
     for (const act of ["idle", "walk", "cast", "hit"]) {
       for (let i = 0; i < 6; i++) loadImage(`assets/anim/gear/erase/${slot}_${act}_${i}.png`);
     }
   }
   const heroCanvas = document.createElement("canvas");
-  heroCanvas.width = 128;
-  heroCanvas.height = 128;
+  heroCanvas.width = 46;
+  heroCanvas.height = 46;
   const heroCtx = heroCanvas.getContext("2d");
   heroCtx.imageSmoothingEnabled = false;
   for (const slot of VISIBLE_GEAR) {
@@ -403,6 +400,7 @@
     chest: null,
     shake: 0,
     corpses: [],
+    spawnCount: 0,
   };
 
   function dungeon() { return DUNGEONS[state.dungeon]; }
@@ -416,6 +414,7 @@
   function spawnMonster(kind = "normal", x, y) {
     const m = {
       kind,
+      variant: kind === "normal" ? (battle.spawnCount++ % 2) : 0,
       x: x ?? W - 60 - Math.random() * 80,
       y: y ?? 60 + Math.random() * (H - 120),
       hp: monsterHp(kind),
@@ -562,7 +561,7 @@
       battle.effects.push({ type: "chainLightning", points: pts, life: 0.34, max: 0.34, color: spell.color });
       hits.forEach((m, i) => {
         damage(m, spell, 1 - i * 0.12);
-        battle.effects.push({ type: "sprite", img: spell.img, x: m.x, y: m.y - 8, life: 0.3, max: 0.3, size: heroStats().effects.arc ? 62 : 52 });
+        battle.effects.push({ type: "chainHit", x: m.x, y: m.y - 6, life: 0.3, max: 0.3, size: heroStats().effects.arc ? 42 : 36 });
       });
       sfx.hit("lightning");
     } else if (spell.id === "meteor") {
@@ -600,8 +599,25 @@
       const strikePts = struck.length
         ? struck.map((m) => ({ x: m.x, y: m.y, m }))
         : [0, 1, 2].map((i) => ({ x: clampX(h.x + (i - 1) * 90 + input.facingX * 90, 40), y: clampY(h.y + input.facingY * 60 + (i % 2 ? -30 : 30), 120), m: null }));
-      strikePts.forEach((pt, idx) => {
-        battle.effects.push({ type: "stormBolt", x: pt.x, y: pt.y, life: 0.3, max: 0.3, delay: idx * 0.04, variant: idx % 4 });
+      const sortedPts = strikePts.slice().sort((a, b) => a.x - b.x);
+      const minGap = 54;
+      const boltXs = sortedPts.map((pt) => Math.max(28, Math.min(W - 28, pt.x)));
+      for (let pass = 0; pass < 8; pass++) {
+        for (let i = 1; i < boltXs.length; i++) {
+          if (boltXs[i] - boltXs[i - 1] < minGap) {
+            const mid = (boltXs[i] + boltXs[i - 1]) / 2;
+            boltXs[i - 1] = Math.max(28, mid - minGap / 2);
+            boltXs[i] = Math.min(W - 28, mid + minGap / 2);
+          }
+        }
+        for (let i = boltXs.length - 2; i >= 0; i--) {
+          if (boltXs[i + 1] - boltXs[i] < minGap) {
+            boltXs[i] = Math.max(28, boltXs[i + 1] - minGap);
+          }
+        }
+      }
+      sortedPts.forEach((pt, idx) => {
+        battle.effects.push({ type: "stormBolt", x: boltXs[idx], y: pt.y, life: 0.3, max: 0.3, delay: idx * 0.04, variant: idx % 4 });
         if (pt.m && pt.m.alive) damage(pt.m, spell, 1);
       });
       battle.shake = Math.max(battle.shake, 0.14);
@@ -634,7 +650,7 @@
     m.hp -= dmg;
     m.hit = 0.12;
     battle.numbers.push({ x: m.x + (Math.random() - 0.5) * 20, y: m.y - 30, text: String(dmg), life: 0.8, crit, color: crit ? "#ffd84a" : spell.color });
-    battle.effects.push({ type: "hit", x: m.x, y: m.y, life: 0.18, max: 0.18, color: spell.color });
+    if (spell.id !== "lightning" && spell.id !== "storm_call") battle.effects.push({ type: "hit", x: m.x, y: m.y, life: 0.18, max: 0.18, color: spell.color });
     if (m.hp <= 0) kill(m);
   }
 
@@ -681,7 +697,7 @@
     m.alive = false;
     m.deathRecorded = true;
     battle.corpses.push({
-      kind: m.kind, x: m.x, y: m.y, dungeon: dungeon().id,
+      kind: m.kind, variant: m.variant || 0, x: m.x, y: m.y, dungeon: dungeon().id,
       start: battle.time, duration: m.kind === "boss" ? 1.6 : 0.75,
     });
     state.totalKills++;
@@ -1093,7 +1109,7 @@
     for (const m of battle.monsters) {
       if (!m.alive && !m.deathRecorded) {
         m.deathRecorded = true;
-        battle.corpses.push({ kind: m.kind, x: m.x, y: m.y, dungeon: dungeon().id, start: battle.time, duration: 0.6 });
+        battle.corpses.push({ kind: m.kind, variant: m.variant || 0, x: m.x, y: m.y, dungeon: dungeon().id, start: battle.time, duration: 0.6 });
       }
     }
     battle.monsters = battle.monsters.filter((m) => m.alive);
@@ -1369,7 +1385,7 @@
 
   const STORM_BOLT_VARIANTS = ["assets/fx_storm_bolt_tall_1.png", "assets/fx_storm_bolt_tall_2.png", "assets/fx_storm_bolt_tall_3.png", "assets/fx_storm_bolt_tall_4.png"];
   // horizontal centre of each tall bolt's bright core at its bottom end, as a fraction of sprite width
-  const STORM_BOLT_CORE_X = [56 / 122, 61.5 / 122, 55.5 / 118, 56 / 122];
+  const STORM_BOLT_CORE_X = [0.5, 0.5, 0.5, 0.5];
   // canvas-space y just below the top HUD controls (level, dungeon status, resources, panel buttons)
   function stormBoltTopY() {
     const hud = document.querySelector(".hud-top");
@@ -1399,16 +1415,17 @@
       const boltTop = boltBottom - boltH;
       if (boltImg.complete && boltImg.naturalWidth) {
         // uniform scale keeps the generated bolt's proportions, so branches are not stretched into strands
-        const boltW = boltH * (boltImg.naturalWidth / boltImg.naturalHeight);
+        const boltW = Math.min(50, Math.max(38, Math.round(boltH * (boltImg.naturalWidth / boltImg.naturalHeight))));
         ctx.save();
-        ctx.globalAlpha = 0.66 * Math.min(1, a * 2.2);
+        ctx.imageSmoothingEnabled = false;
+        ctx.globalAlpha = a > 0.15 ? 1 : a / 0.15;
         const coreX = STORM_BOLT_CORE_X[(e.variant || 0) % STORM_BOLT_CORE_X.length];
         ctx.drawImage(boltImg, e.x - boltW * coreX, boltTop, boltW, boltH);
         ctx.restore();
       }
       if (groundImg.complete && groundImg.naturalWidth) {
         const gSize = 116 * (1.15 - a * 0.3);
-        drawImage("assets/fx_storm_ground.png", e.x, e.y + 6, gSize, gSize * 0.72, 0.3 * Math.min(1, a * 1.3));
+        drawImage("assets/fx_storm_ground.png", e.x, e.y + 6, 112, 80, 0.85 * Math.min(1, a * 1.5));
       }
         }
 
@@ -1417,7 +1434,7 @@
     const img = loadImage(src);
     if (!img.complete || !img.naturalWidth) return;
     ctx.globalAlpha = alpha;
-    ctx.drawImage(img, x - w / 2, y - h / 2, w, h);
+    ctx.drawImage(img, Math.round(x - w / 2), Math.round(y - h / 2), Math.round(w), Math.round(h));
     ctx.globalAlpha = 1;
   }
   // Monster name text ("Elite", "Dungeon Warden") is skipped when it would overlap an ability button or ability label.
@@ -1447,18 +1464,75 @@
     const bg = loadImage(d.bg);
     if (bg.complete && bg.naturalWidth) {
       const iw = bg.naturalWidth, ih = bg.naturalHeight;
-      const sc = Math.max(W / iw, H / ih);
-      const dw = iw * sc, dh = ih * sc;
-      ctx.drawImage(bg, (W - dw) / 2, (H - dh) / 2, dw, dh);
+      if (true) {
+        // Integer 2x pixel-art tiling for all dungeons (36x36->72, 48x48->96, 80x80->160)
+        const tw = iw * 2, th = ih * 2;
+        const ox = Math.round((W - tw) / 2) % tw;
+        const oy = Math.round((H - th) / 2) % th;
+        const startX = ox > 0 ? ox - tw : ox;
+        const startY = oy > 0 ? oy - th : oy;
+        for (let y = startY; y < H; y += th) {
+          for (let x = startX; x < W; x += tw) {
+            ctx.drawImage(bg, x, y, tw, th);
+          }
+        }
+      } else {
+        const sc = Math.max(W / iw, H / ih);
+        const dw = iw * sc, dh = ih * sc;
+        ctx.drawImage(bg, (W - dw) / 2, (H - dh) / 2, dw, dh);
+      }
     } else {
       ctx.fillStyle = d.tint;
       ctx.fillRect(0, 0, W, H);
     }
-    const grad = ctx.createRadialGradient(W / 2, H / 2, 80, W / 2, H / 2, W * 0.7);
+    const grad = ctx.createRadialGradient(W / 2, H / 2, 80, W / 2, H / 2, Math.max(W, H) * 0.72);
     grad.addColorStop(0, "rgba(0,0,0,0)");
-    grad.addColorStop(1, "rgba(0,0,0,0.65)");
+    grad.addColorStop(1, "rgba(0,0,0,0.38)");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, W, H);
+
+    // Dungeon environmental pixel-art details (pillars, animated lights/conduits along sides, scattered floor props)
+    {
+      const propFrame = Math.floor(battle.time * 6) % 3;
+      const propSet = d.id === "frost"
+        ? { pillar: "assets/prop_frost_pillar.png", light: "assets/prop_frost_brazier_" + propFrame + ".png", floor: "assets/prop_frost_crystals.png" }
+        : d.id === "storm"
+          ? { pillar: "assets/prop_storm_pillar.png", light: "assets/prop_storm_conduit_" + propFrame + ".png", floor: "assets/prop_storm_runes.png" }
+          : { pillar: "assets/prop_crypt_pillar.png", light: "assets/prop_crypt_torch_" + propFrame + ".png", floor: "assets/prop_crypt_bones.png" };
+      if (W >= 700) {
+        const floorPts = [
+          [W * 0.22, H * 0.28], [W * 0.44, H * 0.22], [W * 0.76, H * 0.34],
+          [W * 0.28, H * 0.72], [W * 0.58, H * 0.80], [W * 0.74, H * 0.64],
+        ];
+        for (const [bx, by] of floorPts) drawImage(propSet.floor, bx, by, 48, 36);
+        const sideYs = [Math.round(H * 0.26), Math.round(H * 0.49), Math.round(H * 0.71)];
+        for (const sy of sideYs) {
+          drawImage(propSet.pillar, 92, sy, 64, 88);
+          drawImage(propSet.pillar, W - 92, sy, 64, 88);
+        }
+        const lightYs = [Math.round(H * 0.20), Math.round(H * 0.41), Math.round(H * 0.62)];
+        for (const ty of lightYs) {
+          drawImage(propSet.light, 34, ty, 48, 72);
+          drawImage(propSet.light, W - 34, ty, 48, 72);
+        }
+      } else {
+        const floorPts = [
+          [W * 0.20, H * 0.17], [W * 0.76, H * 0.19],
+          [W * 0.30, H * 0.68], [W * 0.66, H * 0.72],
+        ];
+        for (const [bx, by] of floorPts) drawImage(propSet.floor, bx, by, 48, 36);
+        const pYs = [Math.round(H * 0.26), Math.round(H * 0.57)];
+        for (const py of pYs) {
+          drawImage(propSet.pillar, 30, py, 64, 88);
+          drawImage(propSet.pillar, W - 30, py, 64, 88);
+        }
+        const tYs = [Math.round(H * 0.38), Math.round(H * 0.66)];
+        for (const ty of tYs) {
+          drawImage(propSet.light, 24, ty, 48, 72);
+          drawImage(propSet.light, W - 24, ty, 48, 72);
+        }
+      }
+    }
 
     // beams
     for (const b of battle.beams) {
@@ -1508,17 +1582,15 @@
     const sorted = [...battle.monsters].sort((a, b) => a.y - b.y);
     for (const m of sorted) {
       const bob = Math.sin(battle.time * 6 + m.wobble) * 3;
-      let size = 66, src = d.monster;
+      let size = 72;
+      let src = (m.kind === "normal" && m.variant === 1) ? ("assets/monster_" + d.id + "_b.png") : d.monster;
       if (m.kind === "elite") { size = 96; src = d.elite; }
       if (m.kind === "boss") { size = 160; src = "assets/boss.png"; }
-      if (m.hit > 0) {
-        ctx.save();
-        ctx.globalAlpha = 0.5;
-        ctx.fillStyle = "#fff";
-        ctx.beginPath(); ctx.arc(m.x, m.y, size * 0.42, 0, Math.PI * 2); ctx.fill();
-        ctx.restore();
-      }
-      const animName = m.kind === "boss" ? "boss" : `${m.kind === "elite" ? "elite" : "monster"}_${d.id}`;
+      const animName = m.kind === "boss"
+        ? "boss"
+        : (m.kind === "normal" && m.variant === 1)
+          ? ("monster_" + d.id + "_b")
+          : `${m.kind === "elite" ? "elite" : "monster"}_${d.id}`;
       let act = "idle";
       let frame = pingPong(5, battle.time + m.wobble, 7);
       if (m.moving) {
@@ -1538,8 +1610,8 @@
         frame = oneShot(5, battle.time - m.hitStart, 0.3);
       }
       if (m.kind === "elite") {
-        const osz = size * (1.18 + Math.sin(battle.time * 5) * 0.04);
-        drawImage("assets/elite_outline.png", m.x, m.y, osz, osz, 0.92);
+        // Exact integer 2x pixel-art elite ring (56x56 -> 112x112)
+        drawImage("assets/elite_outline.png", m.x, m.y, 112, 112, 1);
       } else if (m.kind === "boss" && m.enraged) {
         const gsz = size * (1.22 + Math.sin(battle.time * 8) * 0.05);
         drawImage("assets/boss_enrage_glow.png", m.x, m.y, gsz, gsz, 0.92);
@@ -1570,8 +1642,8 @@
 
     // defeated enemies play their death frames
     for (const c of battle.corpses) {
-      const name = c.kind === "boss" ? "boss" : `${c.kind === "elite" ? "elite" : "monster"}_${c.dungeon}`;
-      const size = c.kind === "boss" ? 160 : c.kind === "elite" ? 96 : 66;
+      const name = c.kind === "boss" ? "boss" : (c.kind === "normal" && c.variant === 1) ? ("monster_" + c.dungeon + "_b") : `${c.kind === "elite" ? "elite" : "monster"}_${c.dungeon}`;
+      const size = c.kind === "boss" ? 160 : c.kind === "elite" ? 96 : (c.dungeon === "crypt" ? 72 : 66);
       const frame = oneShot(c.kind === "boss" ? 8 : 5, battle.time - c.start, c.duration);
       const fade = battle.time - c.start > c.duration * 0.8 ? Math.max(0, (c.duration - (battle.time - c.start)) / (c.duration * 0.2)) : 1;
       drawFrame(animPath(name, "death", frame), null, c.x, c.y, size, size, fade);
@@ -1582,12 +1654,26 @@
       if (!e.underHero) continue;
       const a = e.life / e.max;
       if (e.type === "iceRing") {
-        const radius = e.r * (1 - a * 0.78);
-        const count = e.freeze ? 18 : 14;
+        const radius = e.r * (1 - a * 0.72);
+        const alpha = a > 0.18 ? 1 : a / 0.18;
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        const ringDots = 40;
+        for (let i = 0; i < ringDots; i++) {
+          const ang = (i / ringDots) * Math.PI * 2;
+          const px = Math.round((e.x + Math.cos(ang) * radius) / 2) * 2;
+          const py = Math.round((e.y + Math.sin(ang) * radius * 0.72) / 2) * 2;
+          ctx.fillStyle = "#110e18";
+          ctx.fillRect(px - 4, py - 4, 8, 8);
+          ctx.fillStyle = i % 2 === 0 ? "#c8f4ff" : "#56c8f5";
+          ctx.fillRect(px - 2, py - 2, 4, 4);
+        }
+        ctx.restore();
+        const count = e.freeze ? 16 : 12;
         for (let i = 0; i < count; i++) {
           const ang = (i / count) * Math.PI * 2;
-          const size = (e.freeze ? 32 : 26) * (0.65 + (1 - a) * 0.35);
-          drawImage("assets/spell_ice.png", e.x + Math.cos(ang) * radius, e.y + Math.sin(ang) * radius * 0.72, size, size, Math.min(1, a * 1.4));
+          const size = e.freeze ? 40 : 36;
+          drawImage("assets/fx_frost_crystal.png", e.x + Math.cos(ang) * radius, e.y + Math.sin(ang) * radius * 0.72, size, size, alpha);
         }
       }
     }
@@ -1624,15 +1710,19 @@
       ? `assets/anim/spells/sorcerer_cast_${h.castSpell}_${heroFrame}.png`
       : animPath("sorcerer", heroAct, heroFrame);
     const fallbackHero = heroAct === "cast" ? "assets/sorcerer_cast.png" : heroAct === "walk" ? "assets/sorcerer_walk.png" : "assets/sorcerer_idle.png";
-    ctx.fillStyle = "rgba(120,180,255,0.12)";
-    ctx.beginPath(); ctx.arc(h.x, h.y, 44 + Math.sin(battle.time * 3) * 4, 0, Math.PI * 2); ctx.fill();
+    // Crisp pixel-art ground shadow under Sorcerer (replaces soft translucent blue aura)
+    ctx.fillStyle = "#110e18";
+    ctx.globalAlpha = 0.42;
+    ctx.fillRect(Math.round(h.x - 16), Math.round(h.y + 34), 32, 6);
+    ctx.fillRect(Math.round(h.x - 12), Math.round(h.y + 32), 24, 10);
+    ctx.globalAlpha = 1;
     const heroSize = 92;
     // hide the Sorcerer's built-in robe and staff where equipped designs replace them,
     // so each robe keeps its own silhouette and each staff shows its full shaft
     const baseImg = loadImage(heroSrc);
     const baseReady = baseImg.complete && baseImg.naturalWidth;
     const eraseSlots = [];
-    for (const slot of ["robe", "sword"]) {
+    for (const slot of ["robe", "sword", "helm"]) {
       const item = state.equipped[slot];
       if (!item || !item.rarity) continue;
       const layer = loadImage(gearLayerSrc(slot, item, heroAct, heroFrame));
@@ -1640,12 +1730,13 @@
       if (layer.complete && layer.naturalWidth && mask.complete && mask.naturalWidth) eraseSlots.push(mask);
     }
     if (baseReady && eraseSlots.length) {
-      heroCanvas.width = 128;
-      heroCanvas.height = 128;
-      heroCtx.clearRect(0, 0, 128, 128);
-      heroCtx.drawImage(baseImg, 0, 0, 128, 128);
+      heroCanvas.width = 46;
+      heroCanvas.height = 46;
+      heroCtx.imageSmoothingEnabled = false;
+      heroCtx.clearRect(0, 0, 46, 46);
+      heroCtx.drawImage(baseImg, 0, 0, 46, 46);
       heroCtx.globalCompositeOperation = "destination-out";
-      for (const mask of eraseSlots) heroCtx.drawImage(mask, 0, 0, 128, 128);
+      for (const mask of eraseSlots) heroCtx.drawImage(mask, 0, 0, 46, 46);
       heroCtx.globalCompositeOperation = "source-over";
       ctx.drawImage(heroCanvas, h.x - heroSize / 2, h.y - heroSize / 2, heroSize, heroSize);
     } else {
@@ -1732,8 +1823,9 @@
             ctx.save();
             ctx.translate((prev.x + pt.x) / 2, (prev.y + pt.y) / 2);
             ctx.rotate(ang);
-            ctx.globalAlpha = Math.min(1, a * 1.3);
-            ctx.drawImage(segImg, -dist / 2, -20, dist, 40);
+            ctx.imageSmoothingEnabled = false;
+            ctx.globalAlpha = a > 0.15 ? 1 : a / 0.15;
+            ctx.drawImage(segImg, -dist / 2, -14, dist, 28);
             ctx.restore();
           }
         }
@@ -1742,47 +1834,57 @@
         // drawn earlier, behind the monsters (see drawStormBolt)
         continue;
       } else if (e.type === "meteorExplosion") {
-        const sz = e.r * 2.1 * (1.18 - a * 0.32);
-        drawImage("assets/fx_meteor_explosion.png", e.x, e.y, sz, sz, Math.min(1, a * 1.35));
+        const sz = Math.round((e.r * 1.65 * (1.12 - a * 0.24)) / 2) * 2;
+        drawImage("assets/fx_meteor_explosion.png", e.x, e.y, sz, sz, a > 0.18 ? 1 : a / 0.18);
         continue;
       }
       if (e.type === "lightning") {
-        ctx.strokeStyle = e.color;
-        ctx.lineWidth = 3;
-        ctx.globalAlpha = a;
-        ctx.shadowColor = e.color;
-        ctx.shadowBlur = 12;
-        ctx.beginPath();
-        e.points.forEach((pt, i) => {
-          if (i === 0) { ctx.moveTo(pt.x, pt.y); return; }
-          const prev = e.points[i - 1];
-          const segs = 6;
-          for (let s = 1; s <= segs; s++) {
-            const t = s / segs;
-            const jx = s === segs ? 0 : (Math.random() - 0.5) * 22;
-            const jy = s === segs ? 0 : (Math.random() - 0.5) * 22;
-            ctx.lineTo(prev.x + (pt.x - prev.x) * t + jx, prev.y + (pt.y - prev.y) * t + jy);
+        ctx.globalAlpha = Math.min(1, a * 1.4);
+        for (let i = 1; i < e.points.length; i++) {
+          const prev = e.points[i - 1], pt = e.points[i];
+          const steps = 12;
+          for (let s = 0; s <= steps; s++) {
+            const t = s / steps;
+            const px = Math.round((prev.x + (pt.x - prev.x) * t) / 2) * 2;
+            const py = Math.round((prev.y + (pt.y - prev.y) * t) / 2) * 2;
+            ctx.fillStyle = "#110e18";
+            ctx.fillRect(px - 4, py - 4, 8, 8);
+            ctx.fillStyle = "#e8d4ff";
+            ctx.fillRect(px - 2, py - 2, 4, 4);
           }
-        });
-        ctx.stroke();
-        ctx.shadowBlur = 0;
+        }
         ctx.globalAlpha = 1;
       } else if (e.type === "nova") {
-        ctx.strokeStyle = e.color;
-        ctx.lineWidth = 4 * a;
-        ctx.globalAlpha = a;
-        ctx.beginPath(); ctx.arc(e.x, e.y, e.r * (1.1 - a * 0.6), 0, Math.PI * 2); ctx.stroke();
+        const rad = e.r * (1.1 - a * 0.6);
+        const dots = 28;
+        ctx.globalAlpha = Math.min(1, a * 1.5);
+        for (let i = 0; i < dots; i++) {
+          const ang = (i / dots) * Math.PI * 2;
+          const px = Math.round((e.x + Math.cos(ang) * rad) / 2) * 2;
+          const py = Math.round((e.y + Math.sin(ang) * rad * 0.72) / 2) * 2;
+          ctx.fillStyle = "#110e18";
+          ctx.fillRect(px - 4, py - 4, 8, 8);
+          ctx.fillStyle = "#56c8f5";
+          ctx.fillRect(px - 2, py - 2, 4, 4);
+        }
         ctx.globalAlpha = 1;
+      } else if (e.type === "chainHit") {
+        ctx.imageSmoothingEnabled = false;
+        const sz = (e.size || 36) * (1.08 - a * 0.1);
+        drawImage("assets/fx_chain_hit.png", e.x, e.y, sz, sz, a > 0.15 ? 1 : a / 0.15);
       } else if (e.type === "hit") {
-        const hs = 30 + (1 - a) * 22;
-        drawImage("assets/hit_spark.png", e.x, e.y, hs, hs, a);
+        drawImage("assets/hit_spark.png", e.x, e.y, 48, 48, Math.min(1, a * 1.5));
       } else if (e.type === "death") {
-        ctx.fillStyle = e.color;
-        ctx.globalAlpha = a;
+        ctx.globalAlpha = Math.min(1, a * 1.4);
         for (let i = 0; i < 8; i++) {
           const ang = i * 0.785;
-          const r = (1 - a) * 40;
-          ctx.beginPath(); ctx.arc(e.x + Math.cos(ang) * r, e.y + Math.sin(ang) * r, 4 * a + 1, 0, Math.PI * 2); ctx.fill();
+          const r = (1 - a) * 36;
+          const px = Math.round((e.x + Math.cos(ang) * r) / 2) * 2;
+          const py = Math.round((e.y + Math.sin(ang) * r) / 2) * 2;
+          ctx.fillStyle = "#110e18";
+          ctx.fillRect(px - 4, py - 4, 8, 8);
+          ctx.fillStyle = e.color;
+          ctx.fillRect(px - 2, py - 2, 4, 4);
         }
         ctx.globalAlpha = 1;
       } else if (e.type === "sprite") {
@@ -1891,7 +1993,8 @@
     }
     const cost = upgradeCost(item);
     const ub = document.createElement("button");
-    ub.textContent = `Upgrade (${cost})`;
+    ub.classList.add("cost-btn");
+    ub.textContent = `Upgrade: ${cost} materials`;
     ub.disabled = state.materials < cost || (item.upgrade || 0) >= 10;
     ub.addEventListener("click", () => upgradeItem(item, equipped));
     actions.appendChild(ub);
@@ -2035,7 +2138,7 @@
 
       const top = document.createElement("div");
       top.className = "skill-top";
-      top.innerHTML = `<img src="${s.img}" alt="" /><div><strong style="color:${s.color}">${s.name}</strong> · Lv ${lvl} · ${s.cooldown.toFixed(1)}s CD<br><span class="fine">${s.desc}</span>${modActive ? `<br><span class="legend-mod" title="${modText}">Legendary: ${modText}</span>` : ""}</div>`;
+      top.innerHTML = `<img src="${s.img}" alt="" /><div><strong style="color:${s.color}">${s.name}</strong> · Lv ${lvl} · <span class="skill-cd">${s.cooldown.toFixed(1)}s&nbsp;CD</span><br><span class="fine">${s.desc}</span>${modActive ? `<br><span class="legend-mod" title="${modText}">Legendary: ${modText}</span>` : ""}</div>`;
       const b = document.createElement("button");
       b.className = "hud-btn";
       b.textContent = "Level up";
@@ -2102,7 +2205,8 @@
         btn.textContent = "Max +10";
         btn.disabled = true;
       } else {
-        btn.textContent = `Upgrade (${cost}m)`;
+        btn.classList.add("cost-btn");
+        btn.textContent = `Upgrade: ${cost} materials`;
         btn.disabled = state.materials < cost;
         btn.addEventListener("click", () => { upgradeItem(item, true); renderUpgrades(); });
       }
