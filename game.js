@@ -4,7 +4,22 @@
   const $ = (id) => document.getElementById(id);
   const canvas = $("game");
   const ctx = canvas.getContext("2d");
-  const W = canvas.width, H = canvas.height;
+  let W = canvas.width, H = canvas.height;
+  function computeCanvasSize() {
+    const vw = Math.max(320, window.innerWidth || 914);
+    const vh = Math.max(480, window.innerHeight || 643);
+    const scale = vw <= 640 ? 0.85 : 1.35;
+    const nw = Math.max(380, Math.round(vw / scale));
+    const nh = Math.max(480, Math.round(vh / scale));
+    return { nw, nh };
+  }
+  {
+    const { nw, nh } = computeCanvasSize();
+    canvas.width = nw;
+    canvas.height = nh;
+    W = nw;
+    H = nh;
+  }
 
   const RARITIES = [
     { id: "common", name: "Common", color: "#bdbdbd", mult: 1, weight: 65, salvage: 1, bonus: 0 },
@@ -32,10 +47,15 @@
     { id: "storm", name: "Storm Citadel", bg: "assets/bg_storm.png", monster: "assets/monster_storm.png", elite: "assets/elite_storm.png", enemy: "Storm Wisp", hp: 6, tint: "#241d40" },
   ];
   const SPELLS = [
-    { id: "fire", name: "Fire Bolt", img: "assets/spell_fire.png", color: "#ff8a2a", desc: "Burns a single target for heavy damage.", mult: 1.25 },
-    { id: "ice", name: "Frost Nova", img: "assets/spell_ice.png", color: "#7ad7ff", desc: "Bursts around the target, hits nearby monsters and slows them.", mult: 0.8, aoe: 95 },
-    { id: "lightning", name: "Chain Lightning", img: "assets/spell_lightning.png", color: "#c3a6ff", desc: "Jumps between up to four monsters.", mult: 0.9, chain: 4 },
+    { id: "fire", name: "Fire Bolt", img: "assets/spell_fire.png", castAnim: "fire", color: "#ff8a2a", desc: "Fires an orange flaming bolt at the nearest monster.", mult: 1.35, cooldown: 0.9 },
+    { id: "ice", name: "Frost Nova", img: "assets/spell_ice.png", castAnim: "ice", color: "#7ad7ff", desc: "Bursts in an ice-blue ring around the Sorcerer, damaging and slowing nearby monsters.", mult: 1.05, aoe: 165, cooldown: 3.5 },
+    { id: "lightning", name: "Chain Lightning", img: "assets/spell_lightning.png", castAnim: "lightning", color: "#c3a6ff", desc: "Jumps sideways between up to four monsters in a jagged violet chain.", mult: 1.15, chain: 4, cooldown: 2.6 },
+    { id: "meteor", name: "Meteor", img: "assets/spell_meteor.png", castAnim: "fire", color: "#ff6a22", desc: "Calls down a fiery meteor on a target area, exploding on impact.", mult: 2.2, aoe: 118, cooldown: 5.0 },
+    { id: "ice_lance", name: "Ice Lance", img: "assets/spell_ice_lance.png", castAnim: "ice", color: "#6ee8ff", desc: "Fires a piercing ice shard straight through a line of monsters.", mult: 1.45, cooldown: 2.0 },
+    { id: "storm_call", name: "Storm Call", img: "assets/spell_storm_call.png", castAnim: "lightning", color: "#e6d4ff", desc: "Strikes up to four monsters with thick vertical lightning bolts from the sky.", mult: 1.75, targets: 4, cooldown: 4.5 },
   ];
+  const DEFAULT_ACTIVE_ABILITIES = ["fire", "ice", "lightning", "meteor"];
+  function spellById(id) { return SPELLS.find((s) => s.id === id) || SPELLS[0]; }
   const KILLS_FOR_ELITE_AT = 0.5;
   // Normal kills before the boss, per dungeon (Hollow Crypt, Frozen Cavern, Storm Citadel).
   const KILLS_TO_BOSS_BY_DUNGEON = [60, 60, 60];
@@ -56,6 +76,8 @@
     "assets/enemy_bone_shard.png", "assets/enemy_ice_spike.png", "assets/enemy_storm_bolt.png", "assets/elite_outline.png",
     "assets/warn_elite_ground.png", "assets/warn_boss_circle.png", "assets/warn_boss_line.png", "assets/boss_rupture_spikes.png",
     "assets/boss_volley_orb.png", "assets/boss_strike_impact.png", "assets/enemy_hit_impact.png", "assets/boss_enrage_glow.png",
+    "assets/ui_joystick_base.png", "assets/ui_joystick_knob.png", "assets/ui_ability_frame.png",
+    "assets/fx_meteor_explosion.png", "assets/fx_storm_bolt.png", "assets/fx_storm_bolt_jagged.png", "assets/fx_storm_bolt_e.png", "assets/fx_storm_bolt_h.png", "assets/fx_storm_bolt_t.png", "assets/fx_storm_bolt_w.png", "assets/fx_storm_bolt_y.png", "assets/fx_storm_bolt_v.png", "assets/fx_storm_bolt_tall_1.png", "assets/fx_storm_bolt_tall_2.png", "assets/fx_storm_bolt_tall_3.png", "assets/fx_storm_bolt_tall_4.png", "assets/ui_icon_inventory.png", "assets/ui_icon_skills.png", "assets/ui_icon_upgrades.png", "assets/ui_icon_map.png", "assets/fx_storm_ground.png", "assets/fx_chain_lightning.png",
     ...DUNGEONS.flatMap((d) => [d.bg, d.monster, d.elite]),
     ...SPELLS.map((s) => s.img),
     ...RARITIES.flatMap((r) => SLOTS.map((s) => `assets/loot_${r.id}_${s.id}.png`))
@@ -137,7 +159,8 @@
   function freshState() {
     return {
       gold: 0, materials: 0, skillPoints: 0,
-      skills: { fire: 1, ice: 1, lightning: 1 },
+      skills: { fire: 1, ice: 1, lightning: 1, meteor: 1, ice_lance: 1, storm_call: 1 },
+      activeAbilities: [...DEFAULT_ACTIVE_ABILITIES],
       equipped: { sword: null, robe: null, helm: null, gloves: null, ring: null, amulet: null },
       inventory: [],
       unlocked: 1,
@@ -155,11 +178,21 @@
   }
   let state = load();
   function load() {
+    const base = freshState();
     try {
       const raw = localStorage.getItem(SAVE_KEY);
-      if (raw) return Object.assign(freshState(), JSON.parse(raw));
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        const merged = Object.assign(base, parsed);
+        merged.skills = Object.assign({}, freshState().skills, parsed.skills || {});
+        const validIds = new Set(SPELLS.map((s) => s.id));
+        if (!Array.isArray(merged.activeAbilities) || merged.activeAbilities.length !== 4 || new Set(merged.activeAbilities).size !== 4 || !merged.activeAbilities.every((id) => validIds.has(id))) {
+          merged.activeAbilities = [...DEFAULT_ACTIVE_ABILITIES];
+        }
+        return merged;
+      }
     } catch (e) {}
-    return freshState();
+    return base;
   }
   function save() {
     state.lastSeen = Date.now();
@@ -312,7 +345,9 @@
   const sfx = {
     hit(spell) {
       if (spell === "fire") tone(180, 0.12, "sawtooth", 0.025, 0, -80);
-      else if (spell === "ice") tone(900, 0.12, "triangle", 0.025, 0, 300);
+      else if (spell === "meteor") { tone(110, 0.28, "sawtooth", 0.04, 0, -60); tone(240, 0.18, "triangle", 0.025, 0.03, -120); }
+      else if (spell === "ice" || spell === "ice_lance") tone(900, 0.12, "triangle", 0.025, 0, 300);
+      else if (spell === "storm_call") { tone(1600, 0.14, "square", 0.018, 0, -900); tone(140, 0.22, "sawtooth", 0.03, 0.02, -70); }
       else tone(1400, 0.08, "square", 0.012, 0, -600);
     },
     drop(rarity) {
@@ -349,6 +384,8 @@
     hero: { x: W * 0.3, y: H * 0.55, castUntil: 0, hp: 100, lastHitTime: -999, hitFlashUntil: 0 },
     monsters: [],
     projectiles: [],
+    meteors: [],
+    cooldowns: { fire: 0, ice: 0, lightning: 0, meteor: 0, ice_lance: 0, storm_call: 0 },
     enemyAttacks: [],
     enemyWarnings: [],
     effects: [],
@@ -436,6 +473,7 @@
     setTimeout(showGateEntrance, 0);
     battle.corpses = [];
     battle.projectiles = [];
+    battle.meteors = [];
     battle.enemyAttacks = [];
     battle.enemyWarnings = [];
     battle.drops = battle.drops.filter((d) => d.flying);
@@ -461,36 +499,128 @@
     return best;
   }
 
-  function cast() {
-    const target = nearestMonster(battle.hero.x, battle.hero.y);
-    if (!target) return;
-    const spell = SPELLS[battle.spellIndex % SPELLS.length];
-    battle.spellIndex++;
-    battle.hero.castStart = battle.time;
-    battle.hero.castUntil = battle.time + 0.48;
-    battle.hero.castSpell = spell.id;
+  const input = { joyX: 0, joyY: 0, keys: new Set(), facingX: 1, facingY: 0 };
+
+  function effectiveCooldown(spell) {
+    const aps = heroStats().aps || 1.5;
+    const haste = 1 + Math.max(0, aps - 1.5) * 0.12;
+    return Math.max(0.45, spell.cooldown / haste);
+  }
+
+  function castAbility(spellId) {
+    const paused = battle.time < battle.pauseUntil || !$("chestModal").hidden || !$("offlineModal").hidden;
+    if (paused) return false;
+    const spell = spellById(spellId);
+    if ((battle.cooldowns[spell.id] || 0) > 0.01) return false;
+
     const h = battle.hero;
-    if (spell.id === "lightning") {
-      const hits = [target];
-      const chainMax = spell.chain + (heroStats().effects.arc ? 2 : 0);
-      while (hits.length < chainMax) {
-        const last = hits[hits.length - 1];
-        const next = nearestMonster(last.x, last.y, hits);
-        if (!next || Math.hypot(next.x - last.x, next.y - last.y) > 180) break;
-        hits.push(next);
+    const target = nearestMonster(h.x, h.y);
+    battle.cooldowns[spell.id] = effectiveCooldown(spell);
+    h.castStart = battle.time;
+    h.castUntil = battle.time + 0.48;
+    h.castSpell = spell.castAnim || "fire";
+
+    if (spell.id === "fire") {
+      if (target && heroStats().effects.split) {
+        const targets = [target];
+        const others = battle.monsters.filter((m) => m.alive && m !== target).sort((a, b) => Math.hypot(a.x - target.x, a.y - target.y) - Math.hypot(b.x - target.x, b.y - target.y));
+        for (const m of others) { if (targets.length >= 3) break; targets.push(m); }
+        targets.forEach((t, i) => battle.projectiles.push({ spell, x: h.x + 20, y: h.y - 14 + (i - 1) * 8, target: t, speed: 660, alive: true, factor: 0.6 }));
+      } else if (target) {
+        battle.projectiles.push({ spell, x: h.x + 20, y: h.y - 14, target, speed: 660, alive: true });
+      } else {
+        const ang = Math.atan2(input.facingY, input.facingX);
+        battle.projectiles.push({ spell, x: h.x + Math.cos(ang) * 24, y: h.y + Math.sin(ang) * 18 - 10, vx: Math.cos(ang) * 660, vy: Math.sin(ang) * 660, angle: ang, linear: true, pierce: false, hitSet: new Set(), life: 0.9, alive: true });
       }
-      battle.effects.push({ type: "lightning", points: [{ x: h.x + 18, y: h.y - 18 }, ...hits.map((m) => ({ x: m.x, y: m.y }))], life: 0.22, max: 0.22, color: spell.color });
-      hits.forEach((m, i) => damage(m, spell, 1 - i * 0.15));
-      hits.forEach((m) => battle.effects.push({ type: "sprite", img: spell.img, x: m.x, y: m.y - 10, life: 0.28, max: 0.28, size: heroStats().effects.arc ? 66 : 56 }));
+      sfx.hit("fire");
+    } else if (spell.id === "ice") {
+      const r = spell.aoe;
+      battle.effects.push({ type: "iceRing", x: h.x, y: h.y + 6, life: 0.55, max: 0.55, r, freeze: !!heroStats().effects.freeze, underHero: true });
+      for (const m of battle.monsters) {
+        if (m.alive && Math.hypot(m.x - h.x, m.y - h.y) <= r) {
+          damage(m, spell, 1);
+          m.slowUntil = battle.time + 2.2;
+          if (heroStats().effects.freeze) m.freezeUntil = battle.time + 1.0;
+          battle.effects.push({ type: "sprite", img: spell.img, x: m.x, y: m.y, life: 0.3, max: 0.3, size: 54 });
+        }
+      }
+      sfx.hit("ice");
+    } else if (spell.id === "lightning") {
+      const hits = target ? [target] : [];
+      if (target) {
+        const chainMax = spell.chain + (heroStats().effects.arc ? 2 : 0);
+        while (hits.length < chainMax) {
+          const last = hits[hits.length - 1];
+          const next = nearestMonster(last.x, last.y, hits);
+          if (!next || Math.hypot(next.x - last.x, next.y - last.y) > 260) break;
+          hits.push(next);
+        }
+      }
+      const pts = hits.length
+        ? [{ x: h.x + 20, y: h.y - 16 }, ...hits.map((m) => ({ x: m.x, y: m.y - 6 }))]
+        : [{ x: h.x + 20, y: h.y - 16 }, { x: clampX(h.x + input.facingX * 190, 24), y: clampY(h.y + input.facingY * 140, 80) }];
+      battle.effects.push({ type: "chainLightning", points: pts, life: 0.34, max: 0.34, color: spell.color });
+      hits.forEach((m, i) => {
+        damage(m, spell, 1 - i * 0.12);
+        battle.effects.push({ type: "sprite", img: spell.img, x: m.x, y: m.y - 8, life: 0.3, max: 0.3, size: heroStats().effects.arc ? 62 : 52 });
+      });
       sfx.hit("lightning");
-    } else if (spell.id === "fire" && heroStats().effects.split) {
-      const targets = [target];
-      const others = battle.monsters.filter((m) => m.alive && m !== target).sort((a, b) => Math.hypot(a.x - target.x, a.y - target.y) - Math.hypot(b.x - target.x, b.y - target.y));
-      for (const m of others) { if (targets.length >= 3) break; targets.push(m); }
-      targets.forEach((t, i) => battle.projectiles.push({ spell, x: h.x + 18, y: h.y - 16 + (i - 1) * 8, target: t, speed: 620, alive: true, factor: 0.6 }));
-    } else {
-      battle.projectiles.push({ spell, x: h.x + 18, y: h.y - 16, target, speed: 620, alive: true });
+    } else if (spell.id === "meteor") {
+      const tx = target ? target.x : clampX(h.x + input.facingX * 160, 48);
+      const ty = target ? target.y : clampY(h.y + input.facingY * 120, 110);
+      battle.meteors.push({
+        spell,
+        tx, ty,
+        sx: Math.min(W - 10, tx + 110),
+        sy: Math.max(-40, ty - 260),
+        elapsed: 0,
+        duration: 0.42,
+        trailTimer: 0,
+      });
+      sfx.hit("fire");
+    } else if (spell.id === "ice_lance") {
+      const ang = target ? Math.atan2(target.y - h.y, target.x - h.x) : Math.atan2(input.facingY, input.facingX);
+      battle.projectiles.push({
+        spell,
+        x: h.x + Math.cos(ang) * 28,
+        y: h.y + Math.sin(ang) * 24 - 8,
+        vx: Math.cos(ang) * 760,
+        vy: Math.sin(ang) * 760,
+        angle: ang,
+        linear: true,
+        pierce: true,
+        hitSet: new Set(),
+        life: 1.2,
+        alive: true,
+      });
+      sfx.hit("ice_lance");
+    } else if (spell.id === "storm_call") {
+      const living = battle.monsters.filter((m) => m.alive).sort((a, b) => Math.hypot(a.x - h.x, a.y - h.y) - Math.hypot(b.x - h.x, b.y - h.y));
+      const struck = living.slice(0, spell.targets || 4);
+      const strikePts = struck.length
+        ? struck.map((m) => ({ x: m.x, y: m.y, m }))
+        : [0, 1, 2].map((i) => ({ x: clampX(h.x + (i - 1) * 90 + input.facingX * 90, 40), y: clampY(h.y + input.facingY * 60 + (i % 2 ? -30 : 30), 120), m: null }));
+      strikePts.forEach((pt, idx) => {
+        battle.effects.push({ type: "stormBolt", x: pt.x, y: pt.y, life: 0.3, max: 0.3, delay: idx * 0.04, variant: idx % 4 });
+        if (pt.m && pt.m.alive) damage(pt.m, spell, 1);
+      });
+      battle.shake = Math.max(battle.shake, 0.14);
+      sfx.hit("storm_call");
     }
+
+    updateAbilityButtonsUI();
+    return true;
+  }
+
+  function useAbilitySlot(slotIndex) {
+    const id = state.activeAbilities[slotIndex];
+    if (!id) return false;
+    const btn = document.querySelector(`.ability-btn[data-slot="${slotIndex}"]`);
+    if (btn) {
+      btn.classList.add("pressed");
+      setTimeout(() => btn.classList.remove("pressed"), 110);
+    }
+    return castAbility(id);
   }
 
   function damage(m, spell, factor = 1) {
@@ -1117,24 +1247,92 @@
       }
     }
     battle.enemyAttacks = battle.enemyAttacks.filter((a) => a.alive);
-    // hero drifts slightly toward action
-    const target = nearestMonster(h.x, h.y);
-    if (target) {
-      const dx = target.x - 170 - h.x;
-      h.x += Math.max(-40, Math.min(40, dx)) * dt * 0.8;
-      h.x = Math.max(60, Math.min(W * 0.45, h.x));
-      const dy = target.y - h.y;
-      h.y += Math.max(-30, Math.min(30, dy)) * dt * 0.6;
-      h.y = Math.max(70, Math.min(H - 60, h.y));
+    // tick ability cooldowns
+    for (const s of SPELLS) {
+      if ((battle.cooldowns[s.id] || 0) > 0) {
+        battle.cooldowns[s.id] = Math.max(0, battle.cooldowns[s.id] - dt);
+      }
     }
 
-    battle.castTimer -= dt;
-    if (battle.castTimer <= 0 && target) {
-      cast();
-      battle.castTimer = 1 / heroStats().aps;
+    // active player movement via joystick or keyboard (WASD / Arrow keys)
+    let mx = input.joyX, my = input.joyY;
+    if (input.keys.has("KeyA") || input.keys.has("ArrowLeft")) mx -= 1;
+    if (input.keys.has("KeyD") || input.keys.has("ArrowRight")) mx += 1;
+    if (input.keys.has("KeyW") || input.keys.has("ArrowUp")) my -= 1;
+    if (input.keys.has("KeyS") || input.keys.has("ArrowDown")) my += 1;
+    const mag = Math.hypot(mx, my);
+    if (mag > 0.05) {
+      const clampedMag = Math.min(1, mag);
+      const nx = mx / mag, ny = my / mag;
+      const moveSpeed = 215;
+      h.x += nx * clampedMag * moveSpeed * dt;
+      h.y += ny * clampedMag * moveSpeed * dt;
+      input.facingX = nx;
+      input.facingY = ny;
     }
+    const topPad = H > W ? 120 : 96;
+    const botPad = H > W ? 135 : 105;
+    h.x = Math.max(36, Math.min(W - 36, h.x));
+    h.y = Math.max(topPad, Math.min(H - botPad, h.y));
 
+    // falling meteors
+    const activeMeteors = [];
+    for (const met of battle.meteors) {
+      met.elapsed += dt;
+      const frac = Math.min(1, met.elapsed / met.duration);
+      const cx = met.sx + (met.tx - met.sx) * frac;
+      const cy = met.sy + (met.ty - met.sy) * frac;
+      met.trailTimer -= dt;
+      if (met.trailTimer <= 0) {
+        met.trailTimer = 0.04;
+        battle.effects.push({ type: "sprite", img: "assets/spell_fire.png", x: cx, y: cy, life: 0.24, max: 0.24, size: 36, trail: true });
+      }
+      if (met.elapsed >= met.duration) {
+        battle.effects.push({ type: "meteorExplosion", x: met.tx, y: met.ty, life: 0.52, max: 0.52, r: met.spell.aoe });
+        battle.shake = Math.max(battle.shake, 0.22);
+        for (const m of battle.monsters) {
+          if (m.alive && Math.hypot(m.x - met.tx, m.y - met.ty) <= met.spell.aoe) {
+            damage(m, met.spell, 1);
+          }
+        }
+        sfx.hit("meteor");
+      } else {
+        activeMeteors.push(met);
+      }
+    }
+    battle.meteors = activeMeteors;
+
+    // projectiles (homing fire bolts + linear piercing ice lance)
     for (const p of battle.projectiles) {
+      if (p.linear) {
+        p.life -= dt;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.trailTimer = (p.trailTimer || 0) - dt;
+        if (p.trailTimer <= 0) {
+          p.trailTimer = 0.03;
+          const trailImg = p.spell.id === "ice_lance" ? "assets/spell_ice.png" : "assets/spell_fire.png";
+          battle.effects.push({ type: "sprite", img: trailImg, x: p.x, y: p.y, life: 0.2, max: 0.2, size: 22, trail: true });
+        }
+        for (const m of battle.monsters) {
+          if (!m.alive || p.hitSet.has(m)) continue;
+          const hitRad = m.kind === "boss" ? 56 : m.kind === "elite" ? 42 : 34;
+          if (Math.hypot(m.x - p.x, m.y - p.y) <= hitRad) {
+            p.hitSet.add(m);
+            damage(m, p.spell, p.factor || 1);
+            if (p.spell.id === "ice_lance") {
+              m.slowUntil = Math.max(m.slowUntil || 0, battle.time + 1.2);
+              battle.effects.push({ type: "sprite", img: "assets/spell_ice.png", x: m.x, y: m.y, life: 0.25, max: 0.25, size: 46 });
+            } else {
+              battle.effects.push({ type: "sprite", img: p.spell.img, x: m.x, y: m.y, life: 0.3, max: 0.3, size: 68 });
+              p.alive = false;
+              break;
+            }
+          }
+        }
+        if (p.life <= 0 || p.x < -40 || p.x > W + 40 || p.y < -40 || p.y > H + 40) p.alive = false;
+        continue;
+      }
       if (!p.target.alive) {
         const nt = nearestMonster(p.x, p.y);
         if (!nt) { p.alive = false; continue; }
@@ -1152,19 +1350,9 @@
       }
       if (dist <= step + 12) {
         p.alive = false;
-        if (p.spell.id === "ice") {
-          battle.effects.push({ type: "nova", x: p.target.x, y: p.target.y, life: 0.45, max: 0.45, color: p.spell.color, r: p.spell.aoe });
-          battle.effects.push({ type: "iceRing", x: p.target.x, y: p.target.y, life: 0.5, max: 0.5, r: p.spell.aoe, freeze: !!heroStats().effects.freeze });
-          battle.effects.push({ type: "sprite", img: p.spell.img, x: p.target.x, y: p.target.y, life: 0.35, max: 0.35, size: 80 });
-          for (const m of battle.monsters) {
-            if (m.alive && Math.hypot(m.x - p.target.x, m.y - p.target.y) <= p.spell.aoe) { damage(m, p.spell, m === p.target ? 1 : 0.7); m.slowUntil = battle.time + 1.5; if (heroStats().effects.freeze) m.freezeUntil = battle.time + 1; }
-          }
-        } else {
-          battle.effects.push({ type: "sprite", img: p.spell.img, x: p.target.x, y: p.target.y, life: 0.35, max: 0.35, size: p.spell.id === "fire" ? 86 : 70 });
-          if (p.spell.id === "fire") battle.effects.push({ type: "fireBurst", x: p.target.x, y: p.target.y, life: 0.35, max: 0.35 });
-          battle.effects.push({ type: "nova", x: p.target.x, y: p.target.y, life: 0.25, max: 0.25, color: p.spell.color, r: 40 });
-          damage(p.target, p.spell, p.factor || 1);
-        }
+        battle.effects.push({ type: "sprite", img: p.spell.img, x: p.target.x, y: p.target.y, life: 0.35, max: 0.35, size: p.spell.id === "fire" ? 80 : 68 });
+        if (p.spell.id === "fire") battle.effects.push({ type: "fireBurst", x: p.target.x, y: p.target.y, life: 0.35, max: 0.35 });
+        damage(p.target, p.spell, p.factor || 1);
         sfx.hit(p.spell.id);
       } else {
         p.x += (dx / dist) * step;
@@ -1179,6 +1367,51 @@
     }
   }
 
+  const STORM_BOLT_VARIANTS = ["assets/fx_storm_bolt_tall_1.png", "assets/fx_storm_bolt_tall_2.png", "assets/fx_storm_bolt_tall_3.png", "assets/fx_storm_bolt_tall_4.png"];
+  // horizontal centre of each tall bolt's bright core at its bottom end, as a fraction of sprite width
+  const STORM_BOLT_CORE_X = [56 / 122, 61.5 / 122, 55.5 / 118, 56 / 122];
+  // canvas-space y just below the top HUD controls (level, dungeon status, resources, panel buttons)
+  function stormBoltTopY() {
+    const hud = document.querySelector(".hud-top");
+    if (!hud) return 0;
+    let bottom = 0;
+    hud.querySelectorAll("button, .levelbox, .dungeon-box, .stat-pill").forEach((el) => {
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) bottom = Math.max(bottom, r.bottom);
+    });
+    const cr = canvas.getBoundingClientRect();
+    if (!cr.height) return 0;
+    return Math.max(0, (bottom - cr.top) * (H / cr.height) + 4);
+  }
+
+  // Storm Call bolts and their ground flashes are drawn before the monsters,
+  // so struck monsters stay visible even where several bolts land close together.
+  function drawStormBolt(e) {
+    const a = e.life / e.max;
+      // four different generated tall pixel-art bolts; neighbouring strikes use different drawings (no mirroring)
+      const boltImg = loadImage(STORM_BOLT_VARIANTS[(e.variant || 0) % STORM_BOLT_VARIANTS.length]);
+      const groundImg = loadImage("assets/fx_storm_ground.png");
+      // jagged, branching vertical bolt, partly transparent so monsters underneath stay visible;
+      // runs from just below the top controls down to the struck monster
+      const topY = stormBoltTopY();
+      const boltBottom = e.y + 8;
+      const boltH = Math.max(40, boltBottom - topY);
+      const boltTop = boltBottom - boltH;
+      if (boltImg.complete && boltImg.naturalWidth) {
+        // uniform scale keeps the generated bolt's proportions, so branches are not stretched into strands
+        const boltW = boltH * (boltImg.naturalWidth / boltImg.naturalHeight);
+        ctx.save();
+        ctx.globalAlpha = 0.66 * Math.min(1, a * 2.2);
+        const coreX = STORM_BOLT_CORE_X[(e.variant || 0) % STORM_BOLT_CORE_X.length];
+        ctx.drawImage(boltImg, e.x - boltW * coreX, boltTop, boltW, boltH);
+        ctx.restore();
+      }
+      if (groundImg.complete && groundImg.naturalWidth) {
+        const gSize = 116 * (1.15 - a * 0.3);
+        drawImage("assets/fx_storm_ground.png", e.x, e.y + 6, gSize, gSize * 0.72, 0.3 * Math.min(1, a * 1.3));
+      }
+        }
+
   // ---------- drawing ----------
   function drawImage(src, x, y, w, h, alpha = 1) {
     const img = loadImage(src);
@@ -1187,6 +1420,25 @@
     ctx.drawImage(img, x - w / 2, y - h / 2, w, h);
     ctx.globalAlpha = 1;
   }
+  // Monster name text ("Elite", "Dungeon Warden") is skipped when it would overlap an ability button or ability label.
+  // Monster sprites are never hidden; only the name text is left undrawn for that frame.
+  function monsterNameHitsAbilityControls(text, x, y, fontPx) {
+    const cr = canvas.getBoundingClientRect();
+    if (!cr.width || !cr.height) return false;
+    const sx = canvas.width / cr.width, sy = canvas.height / cr.height;
+    const w = ctx.measureText(text).width;
+    const l = x - w / 2 - 2, r = x + w / 2 + 2, t = y - fontPx - 2, b = y + fontPx * 0.35 + 2;
+    const els = document.querySelectorAll("#abilityBar .ability-btn, #abilityBar .ab-label");
+    for (const el of els) {
+      const q = el.getBoundingClientRect();
+      if (!q.width || !q.height) continue;
+      const ql = (q.left - cr.left) * sx - 3, qr = (q.right - cr.left) * sx + 3;
+      const qt = (q.top - cr.top) * sy - 3, qb = (q.bottom - cr.top) * sy + 3;
+      if (l < qr && r > ql && t < qb && b > qt) return true;
+    }
+    return false;
+  }
+
   function draw() {
     const d = dungeon();
     ctx.save();
@@ -1194,7 +1446,10 @@
     if (battle.shake > 0) ctx.translate((Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8);
     const bg = loadImage(d.bg);
     if (bg.complete && bg.naturalWidth) {
-      ctx.drawImage(bg, 0, 0, W, H);
+      const iw = bg.naturalWidth, ih = bg.naturalHeight;
+      const sc = Math.max(W / iw, H / ih);
+      const dw = iw * sc, dh = ih * sc;
+      ctx.drawImage(bg, (W - dw) / 2, (H - dh) / 2, dw, dh);
     } else {
       ctx.fillStyle = d.tint;
       ctx.fillRect(0, 0, W, H);
@@ -1246,6 +1501,8 @@
         }
       }
     }
+
+    for (const e of battle.effects) if (e.type === "stormBolt") drawStormBolt(e);
 
     // monsters
     const sorted = [...battle.monsters].sort((a, b) => a.y - b.y);
@@ -1302,12 +1559,12 @@
         ctx.fillStyle = "#ffb08a";
         ctx.font = "bold 14px system-ui";
         ctx.textAlign = "center";
-        ctx.fillText("Dungeon Warden", m.x, m.y - size / 2 - 16);
+        if (!monsterNameHitsAbilityControls("Dungeon Warden", m.x, m.y - size / 2 - 16, 14)) ctx.fillText("Dungeon Warden", m.x, m.y - size / 2 - 16);
       } else if (m.kind === "elite") {
         ctx.fillStyle = "#ffd34a";
         ctx.font = "bold 12px system-ui";
         ctx.textAlign = "center";
-        ctx.fillText("Elite", m.x, m.y - size / 2 - 14);
+        if (!monsterNameHitsAbilityControls("Elite", m.x, m.y - size / 2 - 14, 12)) ctx.fillText("Elite", m.x, m.y - size / 2 - 14);
       }
     }
 
@@ -1318,6 +1575,27 @@
       const frame = oneShot(c.kind === "boss" ? 8 : 5, battle.time - c.start, c.duration);
       const fade = battle.time - c.start > c.duration * 0.8 ? Math.max(0, (c.duration - (battle.time - c.start)) / (c.duration * 0.2)) : 1;
       drawFrame(animPath(name, "death", frame), null, c.x, c.y, size, size, fade);
+    }
+
+    // under-hero ground effects (e.g. Frost Nova ring around Sorcerer) so equipped gear stays clear
+    for (const e of battle.effects) {
+      if (!e.underHero) continue;
+      const a = e.life / e.max;
+      if (e.type === "iceRing") {
+        const radius = e.r * (1 - a * 0.78);
+        const count = e.freeze ? 18 : 14;
+        for (let i = 0; i < count; i++) {
+          const ang = (i / count) * Math.PI * 2;
+          const size = (e.freeze ? 32 : 26) * (0.65 + (1 - a) * 0.35);
+          drawImage("assets/spell_ice.png", e.x + Math.cos(ang) * radius, e.y + Math.sin(ang) * radius * 0.72, size, size, Math.min(1, a * 1.4));
+        }
+      }
+    }
+
+    // meteor target ground rings
+    for (const met of battle.meteors) {
+      const frac = Math.min(1, met.elapsed / met.duration);
+      drawImage("assets/warn_boss_circle.png", met.tx, met.ty, met.spell.aoe * 1.85, met.spell.aoe * 1.35, 0.35 + frac * 0.45);
     }
 
     // hero
@@ -1417,16 +1695,57 @@
 
     // projectiles
     for (const p of battle.projectiles) {
-      ctx.fillStyle = p.spell.color;
-      ctx.globalAlpha = 0.35;
-      ctx.beginPath(); ctx.arc(p.x, p.y, 14, 0, Math.PI * 2); ctx.fill();
-      ctx.globalAlpha = 1;
-      drawImage(p.spell.img, p.x, p.y, 46, 46);
+      if (p.spell.id === "ice_lance") {
+        const img = loadImage(p.spell.img);
+        if (img.complete && img.naturalWidth) {
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          ctx.rotate(p.angle || 0);
+          ctx.drawImage(img, -44, -22, 88, 44);
+          ctx.restore();
+        }
+      } else {
+        drawImage(p.spell.img, p.x, p.y, 46, 46);
+      }
+    }
+
+    // falling meteors
+    for (const met of battle.meteors) {
+      const frac = Math.min(1, met.elapsed / met.duration);
+      const cx = met.sx + (met.tx - met.sx) * frac;
+      const cy = met.sy + (met.ty - met.sy) * frac;
+      drawImage("assets/spell_meteor.png", cx, cy, 96, 96, 0.98);
     }
 
     // effects
     for (const e of battle.effects) {
+      if (e.underHero) continue;
       const a = e.life / e.max;
+      if (e.type === "chainLightning") {
+        const segImg = loadImage("assets/fx_chain_lightning.png");
+        for (let i = 1; i < e.points.length; i++) {
+          const prev = e.points[i - 1], pt = e.points[i];
+          const dx = pt.x - prev.x, dy = pt.y - prev.y;
+          const dist = Math.max(24, Math.hypot(dx, dy));
+          const ang = Math.atan2(dy, dx);
+          if (segImg.complete && segImg.naturalWidth) {
+            ctx.save();
+            ctx.translate((prev.x + pt.x) / 2, (prev.y + pt.y) / 2);
+            ctx.rotate(ang);
+            ctx.globalAlpha = Math.min(1, a * 1.3);
+            ctx.drawImage(segImg, -dist / 2, -20, dist, 40);
+            ctx.restore();
+          }
+        }
+        continue;
+      } else if (e.type === "stormBolt") {
+        // drawn earlier, behind the monsters (see drawStormBolt)
+        continue;
+      } else if (e.type === "meteorExplosion") {
+        const sz = e.r * 2.1 * (1.18 - a * 0.32);
+        drawImage("assets/fx_meteor_explosion.png", e.x, e.y, sz, sz, Math.min(1, a * 1.35));
+        continue;
+      }
       if (e.type === "lightning") {
         ctx.strokeStyle = e.color;
         ctx.lineWidth = 3;
@@ -1615,10 +1934,11 @@
       $("rank").textContent = rankFor(lv);
       $("xpFill").style.width = Math.min(100, ((state.xp || 0) / xpNeeded(lv)) * 100) + "%";
     }
-    $("soundBtn").textContent = state.sound ? "Sound on" : "Sound off";
+    $("soundBtn").textContent = state.sound ? "SFX On" : "SFX Off";
     const d = dungeon();
     $("dungeonName").textContent = d.name;
-    $("difficultyLabel").textContent = `Difficulty ${state.difficulty[state.dungeon]}`;
+    $("difficultyLabel").textContent = `Diff ${state.difficulty[state.dungeon]}`;
+    updateAbilityButtonsUI();
     const labels = { waves: "Clearing monsters", elite: "Elite monster", boss: "Boss fight", chest: "Reward chest" };
     $("phaseLabel").textContent = labels[battle.phase] || "";
     let pct;
@@ -1629,7 +1949,80 @@
     else pct = Math.min(90, (battle.kills / killsToBoss()) * 90);
     $("progressFill").style.width = pct + "%";
   }
+  function assignAbilityToSlot(spellId, slotIndex) {
+    const cur = [...state.activeAbilities];
+    const existingIdx = cur.indexOf(spellId);
+    if (existingIdx === slotIndex) return;
+    if (existingIdx !== -1) {
+      // swap slots so all 4 buttons stay distinct
+      cur[existingIdx] = cur[slotIndex];
+      cur[slotIndex] = spellId;
+    } else {
+      cur[slotIndex] = spellId;
+    }
+    state.activeAbilities = cur;
+    renderAbilityButtons();
+    renderSkills();
+    save();
+    toast(`${spellById(spellId).name} set to button ${slotIndex + 1}.`);
+  }
+
+  function renderAbilityButtons() {
+    document.querySelectorAll("#abilityBar .ability-btn").forEach((btn) => {
+      const idx = Number(btn.dataset.slot);
+      const spell = spellById(state.activeAbilities[idx]);
+      const icon = btn.querySelector(".ab-icon");
+      const lbl = btn.querySelector(".ab-label");
+      if (icon) icon.src = spell.img;
+      if (lbl) lbl.textContent = spell.name;
+      btn.setAttribute("aria-label", `Slot ${idx + 1}: ${spell.name}`);
+      btn.dataset.spellId = spell.id;
+    });
+    updateAbilityButtonsUI();
+  }
+
+  function updateAbilityButtonsUI() {
+    document.querySelectorAll("#abilityBar .ability-btn").forEach((btn) => {
+      const idx = Number(btn.dataset.slot);
+      const spell = spellById(state.activeAbilities[idx]);
+      const rem = battle.cooldowns[spell.id] || 0;
+      const cdEl = btn.querySelector(".ab-cd");
+      const sweep = btn.querySelector(".ab-sweep");
+      if (rem > 0.04) {
+        btn.classList.add("on-cd");
+        const total = Math.max(rem, btn._cdTotal && btn.dataset.cdSpell === spell.id ? btn._cdTotal : rem);
+        btn._cdTotal = total;
+        btn.dataset.cdSpell = spell.id;
+        if (sweep) {
+          sweep.hidden = false;
+          const frac = Math.max(0, Math.min(1, rem / total));
+          sweep.style.setProperty("--cd-sweep", (frac * 360).toFixed(1) + "deg");
+        }
+        if (cdEl) {
+          cdEl.hidden = false;
+          cdEl.textContent = rem.toFixed(1);
+        }
+      } else {
+        btn.classList.remove("on-cd");
+        btn._cdTotal = 0;
+        if (sweep) sweep.hidden = true;
+        if (cdEl) cdEl.hidden = true;
+      }
+    });
+  }
+
   function renderSkills() {
+    const strip = $("activeSlotsBar");
+    if (strip) {
+      strip.innerHTML = "";
+      state.activeAbilities.forEach((id, idx) => {
+        const s = spellById(id);
+        const chip = document.createElement("div");
+        chip.className = "slot-chip";
+        chip.innerHTML = `<img src="${s.img}" alt="" /><div class="slot-chip-text"><span class="slot-chip-num">Button ${idx + 1}</span><span class="slot-chip-name">${s.name}</span></div>`;
+        strip.appendChild(chip);
+      });
+    }
     const box = $("skills");
     box.innerHTML = "";
     for (const s of SPELLS) {
@@ -1637,25 +2030,85 @@
       row.className = "skill";
       const modKey = { fire: "split", ice: "freeze", lightning: "arc" }[s.id];
       const modText = { fire: "Splitting Flame: Fire Bolt splits into 3 bolts", ice: "Deep Freeze: Frost Nova freezes monsters for 1 second", lightning: "Storm Arc: Chain Lightning jumps to 2 extra monsters" }[s.id];
-      const modActive = !!heroStats().effects[modKey];
-      row.innerHTML = `<img src="${s.img}" alt="" /><div><strong style="color:${s.color}">${s.name}</strong> · level ${state.skills[s.id]}<br><span class="fine">${s.desc}</span>${modActive ? `<span class="legend-mod" title="${modText}">Legendary: ${modText}</span>` : ""}</div>`;
+      const modActive = !!(modKey && heroStats().effects[modKey]);
+      const lvl = state.skills[s.id] || 1;
+
+      const top = document.createElement("div");
+      top.className = "skill-top";
+      top.innerHTML = `<img src="${s.img}" alt="" /><div><strong style="color:${s.color}">${s.name}</strong> · Lv ${lvl} · ${s.cooldown.toFixed(1)}s CD<br><span class="fine">${s.desc}</span>${modActive ? `<br><span class="legend-mod" title="${modText}">Legendary: ${modText}</span>` : ""}</div>`;
       const b = document.createElement("button");
-      b.className = "small";
+      b.className = "hud-btn";
       b.textContent = "Level up";
       b.disabled = state.skillPoints <= 0;
       b.addEventListener("click", () => {
         if (state.skillPoints <= 0) return;
         state.skillPoints--;
-        state.skills[s.id]++;
+        state.skills[s.id] = (state.skills[s.id] || 1) + 1;
         sfx.upgrade();
         renderSkills();
         renderTop();
         save();
       });
-      row.appendChild(b);
+      top.appendChild(b);
+      row.appendChild(top);
+
+      const slotsRow = document.createElement("div");
+      slotsRow.className = "skill-slots";
+      const lbl = document.createElement("span");
+      lbl.className = "skill-slots-label";
+      lbl.textContent = "Button:";
+      slotsRow.appendChild(lbl);
+      const activeIdx = state.activeAbilities.indexOf(s.id);
+      for (let i = 0; i < 4; i++) {
+        const sb = document.createElement("button");
+        sb.type = "button";
+        sb.className = "slot-assign-btn" + (activeIdx === i ? " equipped-slot" : "");
+        sb.textContent = activeIdx === i ? `Btn ${i + 1} ✓` : `Btn ${i + 1}`;
+        sb.dataset.spell = s.id;
+        sb.dataset.assignSlot = String(i);
+        sb.addEventListener("click", () => assignAbilityToSlot(s.id, i));
+        slotsRow.appendChild(sb);
+      }
+      row.appendChild(slotsRow);
       box.appendChild(row);
     }
     $("skillPoints").textContent = state.skillPoints;
+  }
+
+  function renderUpgrades() {
+    if ($("upgradesPower")) $("upgradesPower").textContent = heroPower().toLocaleString();
+    if ($("upgradesMaterials")) $("upgradesMaterials").textContent = state.materials.toLocaleString();
+    if ($("upgradesGold")) $("upgradesGold").textContent = Math.floor(state.gold).toLocaleString();
+    const list = $("upgradesList");
+    if (!list) return;
+    list.innerHTML = "";
+    for (const slot of SLOTS) {
+      const item = state.equipped[slot.id];
+      const row = document.createElement("div");
+      row.className = "upgrade-row";
+      if (!item) {
+        row.innerHTML = `<div class="fine">—</div><div><div class="up-name">${slot.name}</div><div class="up-stat">No item equipped</div></div><div></div>`;
+        list.appendChild(row);
+        continue;
+      }
+      const r = rarityInfo(item.rarity);
+      const up = item.upgrade || 0;
+      const cost = upgradeCost(item);
+      row.innerHTML = `<img src="${itemIconSrc(item)}" alt="" /><div><div class="up-name" style="color:${r.color}">${item.name}${up ? ` +${up}` : ""}</div><div class="up-stat">${slot.name} · Power ${item.power} · ${statText(item)}</div></div>`;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "hud-btn";
+      if (up >= 10) {
+        btn.textContent = "Max +10";
+        btn.disabled = true;
+      } else {
+        btn.textContent = `Upgrade (${cost}m)`;
+        btn.disabled = state.materials < cost;
+        btn.addEventListener("click", () => { upgradeItem(item, true); renderUpgrades(); });
+      }
+      row.appendChild(btn);
+      list.appendChild(row);
+    }
   }
   function renderMap() {
     const box = $("map");
@@ -1698,7 +2151,9 @@
   function renderAll() {
     renderInventory();
     renderSkills();
+    renderUpgrades();
     renderMap();
+    renderAbilityButtons();
     renderTop();
   }
 
@@ -1756,14 +2211,129 @@
     save();
   });
 
-  // tabs
-  document.querySelectorAll(".tab").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b === btn));
-      document.querySelectorAll(".tabpage").forEach((p) => (p.hidden = p.id !== "tab-" + btn.dataset.tab));
-      if (btn.dataset.tab === "map") renderMap();
-      if (btn.dataset.tab === "skills") renderSkills();
+  // overlay panels (Inventory, Skills, Upgrades, Map)
+  let openPanelName = null;
+  const PANEL_TITLES = { inventory: "Inventory", skills: "Skills", upgrades: "Upgrades", map: "Dungeon Map" };
+  function openPanel(name) {
+    if (openPanelName === name) { closePanel(); return; }
+    openPanelName = name;
+    $("panelTitle").textContent = PANEL_TITLES[name] || name;
+    document.querySelectorAll(".panel-page").forEach((p) => (p.hidden = p.id !== "panel-" + name));
+    document.querySelectorAll(".panel-nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.panel === name));
+    if (name === "inventory") renderInventory();
+    if (name === "skills") renderSkills();
+    if (name === "upgrades") renderUpgrades();
+    if (name === "map") renderMap();
+    $("panelOverlay").hidden = false;
+  }
+  function closePanel() {
+    openPanelName = null;
+    $("panelOverlay").hidden = true;
+    document.querySelectorAll(".panel-nav-btn").forEach((b) => b.classList.remove("active"));
+  }
+  document.querySelectorAll(".panel-nav-btn").forEach((btn) => {
+    btn.addEventListener("click", () => openPanel(btn.dataset.panel));
+  });
+  $("panelCloseBtn").addEventListener("click", closePanel);
+  $("panelOverlay").addEventListener("click", (e) => {
+    if (e.target === $("panelOverlay")) closePanel();
+  });
+  if ($("upgradesSalvageBtn")) {
+    $("upgradesSalvageBtn").addEventListener("click", () => {
+      $("salvageBtn").click();
+      renderUpgrades();
     });
+  }
+
+  // virtual joystick (pointer + touch support)
+  const joyZone = $("joystickZone");
+  const joyKnob = $("joyKnob");
+  let joyPointerId = null;
+  const JOY_MAX_R = 36;
+  function updateJoystickFromClient(clientX, clientY) {
+    const rect = joyZone.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    let dx = clientX - cx;
+    let dy = clientY - cy;
+    const dist = Math.hypot(dx, dy);
+    if (dist > JOY_MAX_R) {
+      dx = (dx / dist) * JOY_MAX_R;
+      dy = (dy / dist) * JOY_MAX_R;
+    }
+    joyKnob.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)`;
+    input.joyX = dx / JOY_MAX_R;
+    input.joyY = dy / JOY_MAX_R;
+  }
+  function resetJoystick() {
+    joyPointerId = null;
+    joyZone.classList.remove("active");
+    joyKnob.style.transform = "translate(0px, 0px)";
+    input.joyX = 0;
+    input.joyY = 0;
+  }
+  joyZone.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    joyPointerId = e.pointerId;
+    joyZone.classList.add("active");
+    if (joyZone.setPointerCapture) {
+      try { joyZone.setPointerCapture(e.pointerId); } catch (_) {}
+    }
+    updateJoystickFromClient(e.clientX, e.clientY);
+  });
+  joyZone.addEventListener("pointermove", (e) => {
+    if (joyPointerId === null || e.pointerId !== joyPointerId) return;
+    e.preventDefault();
+    updateJoystickFromClient(e.clientX, e.clientY);
+  });
+  joyZone.addEventListener("pointerup", (e) => {
+    if (joyPointerId === null || e.pointerId !== joyPointerId) return;
+    resetJoystick();
+  });
+  joyZone.addEventListener("pointercancel", (e) => {
+    if (joyPointerId === null || e.pointerId !== joyPointerId) return;
+    resetJoystick();
+  });
+
+  // ability buttons
+  document.querySelectorAll("#abilityBar .ability-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      useAbilitySlot(Number(btn.dataset.slot));
+    });
+  });
+
+  // keyboard controls (desktop WASD/Arrows + 1-4 abilities + Escape)
+  window.addEventListener("keydown", (e) => {
+    if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) return;
+    if (["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) {
+      input.keys.add(e.code);
+      if (e.code.startsWith("Arrow")) e.preventDefault();
+    }
+    if (e.key === "1") useAbilitySlot(0);
+    else if (e.key === "2") useAbilitySlot(1);
+    else if (e.key === "3") useAbilitySlot(2);
+    else if (e.key === "4") useAbilitySlot(3);
+    else if (e.key === "Escape" && openPanelName) closePanel();
+  });
+  window.addEventListener("keyup", (e) => {
+    input.keys.delete(e.code);
+  });
+  window.addEventListener("blur", () => {
+    input.keys.clear();
+    resetJoystick();
+  });
+
+  // resize handler
+  window.addEventListener("resize", () => {
+    const { nw, nh } = computeCanvasSize();
+    if (nw !== W || nh !== H) {
+      canvas.width = nw;
+      canvas.height = nh;
+      W = nw;
+      H = nh;
+      battle.hero.x = clampX(battle.hero.x, 36);
+      battle.hero.y = clampY(battle.hero.y, 96);
+    }
   });
   $("soundBtn").addEventListener("click", () => {
     state.sound = !state.sound;
@@ -1918,7 +2488,7 @@
   });
 
   // expose a little for testing
-  window.emberfall = { get state() { return state; }, battle, heroPower, reset: () => { localStorage.removeItem(SAVE_KEY); location.reload(); } };
+  window.emberfall = { get state() { return state; }, battle, heroPower, SPELLS, castAbility, useAbilitySlot, openPanel, closePanel, reset: () => { localStorage.removeItem(SAVE_KEY); location.reload(); } };
 
   checkOffline();
   resetDungeonRun();
