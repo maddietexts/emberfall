@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Emberfall</title>
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<div id="app">
+  <header class="topbar">
+    <div class="brand">Emberfall</div>
+    <div class="levelbox"><div><strong id="level">Level 1</strong> · <span id="rank">Initiate</span></div><div class="xpbar"><div id="xpFill"></div></div></div>
+    <div class="power">Power <strong id="power">0</strong></div>
+    <div class="res"><span id="gold">0</span> gold</div>
+    <div class="res"><span id="materials">0</span> materials</div>
+    <button id="soundBtn" class="small" type="button">Sound on</button>
+  </header>
+
+  <main class="layout">
+    <section class="stage">
+      <div class="dungeon-head">
+        <div>
+          <div class="eyebrow" id="dungeonName">Hollow Crypt</div>
+          <div class="fine" id="phaseLabel">Clearing monsters</div>
+        </div>
+        <div class="difficulty" id="difficultyLabel">Difficulty 1</div>
+      </div>
+      <div class="progress"><div id="progressFill"></div></div>
+      <canvas id="game" width="720" height="480" aria-label="Dungeon battle"></canvas>
+      <div id="combatBanner" class="combat-banner" hidden></div>
+      <div id="moment" class="moment" hidden></div>
+      <div id="banner" class="banner" hidden></div>
+      <div id="gateEntrance" class="gate-entrance" hidden>
+        <img src="assets/gate_portal.png" alt="" />
+        <div class="gate-swirl"></div>
+        <div class="gate-text"><div class="gate-title" id="gateTitle"></div><div class="gate-rank" id="gateRank"></div></div>
+      </div>
+      <nav class="tabs">
+        <button data-tab="inventory" class="tab active" type="button">Inventory</button>
+        <button data-tab="skills" class="tab" type="button">Skills</button>
+        <button data-tab="map" class="tab" type="button">Map</button>
+      </nav>
+    </section>
+
+    <aside class="panel">
+      <section class="tabpage" id="tab-inventory">
+        <h2>Equipped</h2>
+        <div class="equipped" id="equipped"></div>
+        <div class="inv-head">
+          <h2>Inventory <span class="fine" id="invCount"></span></h2>
+          <button id="salvageBtn" class="small" type="button">Salvage weaker items</button>
+        </div>
+        <div class="inventory" id="inventory"></div>
+      </section>
+
+      <section class="tabpage" id="tab-skills" hidden>
+        <h2>Sorcerer spells</h2>
+        <p class="fine">The Sorcerer casts automatically and rotates through fire, ice and lightning.</p>
+        <div class="skills" id="skills"></div>
+        <p class="fine">Skill points: <strong id="skillPoints">0</strong>. Earn one each time a dungeon boss is defeated.</p>
+      </section>
+
+      <section class="tabpage" id="tab-map" hidden>
+        <h2>Dungeon map</h2>
+        <div class="map" id="map"></div>
+      </section>
+    </aside>
+  </main>
+</div>
+
+<div class="modal" id="offlineModal" hidden>
+  <div class="modal-card">
+    <p class="eyebrow">Welcome back</p>
+    <h2>Offline earnings</h2>
+    <p id="offlineText"></p>
+    <ul id="offlineList"></ul>
+    <button id="claimBtn" class="primary" type="button">Claim</button>
+  </div>
+</div>
+
+<div class="modal" id="chestModal" hidden>
+  <div class="modal-card chest-card">
+    <p class="eyebrow">Dungeon reward</p>
+    <h2>Reward chest</h2>
+    <div class="chest-stage"><div id="chestBurst" class="chest-burst"></div><img id="chestImg" src="assets/chest_closed.png" alt="Reward chest" /></div>
+    <div id="chestLoot" class="chest-loot"></div>
+    <button id="chestBtn" class="primary" type="button">Open chest</button>
+  </div>
+</div>
+
+<div id="toasts"></div>
+<script id="mobileCanvas">if (window.matchMedia("(max-width: 820px)").matches) document.getElementById("game").height = 760;</script>
+  <script src="game.js"></script>
+</body>
+</html>
